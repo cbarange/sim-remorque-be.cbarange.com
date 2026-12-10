@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulateur plateau BE</title>
+<meta name="description" content="Simulateur 3D gratuit pour s'entraîner à la marche arrière avec remorque du permis BE : plateau réglementaire 100 m × 7 m, fiches BE n° 1 à 4, vue conducteur avec rétroviseurs, démo du parcours.">
+<meta name="theme-color" content="#23262b">
+<meta name="claude:search" content="Simulateur 3D de marche arrière avec remorque pour s'entraîner à l'épreuve hors circulation (plateau) du permis BE. On conduit une voiture attelée en vue conducteur avec rétroviseurs ou en vue de dessus, sur une aire de 100 m × 7 m reproduisant le plateau réglementaire et ses quatre fiches de maniabilité BE, entre des piquets orange, jusqu'à un arrêt de précision sur une bande ou un chevron. Chrono, détection des piquets touchés et de la ligne de rive, aides visuelles et éditeur de tracé. Proche d'un jeu de manœuvre de remorque ou d'un simulateur d'auto-école.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calme et précis, comme un moniteur sur le plateau.
+   IDEA: le plateau d'examen lui-même — asphalte, lignes de rive blanches, piquets orange.
+   PICTURE: la scène 3D plein cadre, rétros et volant posés dessus comme dans l'habitacle.
+   COLOUR and TYPE: asphalte anthracite, blanc de marquage, orange piquet ; Barlow Semi Condensed (signalétique).
+   LAYOUT: barre d'outils fine en haut, simulateur sur tout le reste, commandes aux bords. */
+:root{color-scheme:light dark;--bg:light-dark(#eef0f2,#15171a);--panel:light-dark(#ffffff,#202328);--ink:light-dark(#16181b,#eef0f2);--mute:light-dark(#5a6068,#a3a9b1);--line:light-dark(#d5d9de,#343941);--or:#ff6a13;--asph:#23262b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+button,select,input{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px max(2vw,10px);background:var(--asph);color:#f3f4f5;border-bottom:3px solid var(--or)}
+.bar h1{font:700 20px/1.1 'Barlow Semi Condensed',sans-serif;margin:0 8px 0 0;white-space:nowrap}
+.bar h1 span{color:var(--or)}
+.bar select,.bar button{height:40px;border-radius:8px;border:1px solid #4a4f57;background:#2f3339;color:#f3f4f5;padding:0 10px;cursor:pointer}
+.bar button.on{background:var(--or);border-color:var(--or);color:#16181b;font-weight:600}
+.bar .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1}
+.bar .sp{flex:1}
+@media(max-width:600px){.bar{padding:6px 10px}.bar h1{font-size:17px;width:100%}.bar .ctl{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}.bar .ctl>*{flex:none}.bar select,.bar button{height:38px;padding:0 8px;font-size:14px}.bar .sp{display:none}}
+</style>
+<header class="bar">
+  <h1>Plateau BE <span>·</span> marche arrière</h1>
+  <div class="ctl">
+  <select id="selTrack" aria-label="Tracé">
+    <option value="f1">Fiche BE n° 1</option>
+    <option value="f2">Fiche BE n° 2</option>
+    <option value="f3">Fiche BE n° 3</option>
+    <option value="f4">Fiche BE n° 4</option>
+    <option value="perso">Tracé personnalisé</option>
+  </select>
+  <select id="selTrailer" aria-label="Remorque">
+    <option value="van">Fourgon tandem 1 500 kg, 2,40 m</option>
+    <option value="plateau">Plateau ridelles 4 m</option>
+    <option value="court">Remorque courte 2,6 m</option>
+  </select>
+  <select id="selMode" aria-label="Mode">
+    <option value="train">Entraînement</option>
+    <option value="exam">Examen blanc</option>
+  </select>
+  <span class="sp"></span>
+  <button id="bView" title="Changer de vue (V)">Vue dessus</button>
+  <button id="bDemo" title="Le simulateur fait le parcours à ta place (D)">Démo</button>
+  <button id="bSpd" hidden title="Vitesse de la démo">Vitesse ×1</button>
+  <button id="bReset" title="Recommencer (R)">Recommencer</button>
+  <button id="bSet">Réglages</button>
+  <button id="bHelp">Aide</button>
+  </div>
+</header>
+
+<style>
+#stage{position:relative;flex:1;overflow:hidden;background:#9fb9cc;touch-action:none;user-select:none;-webkit-user-select:none}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+#info{top:10px;left:10px;background:rgba(22,24,27,.72);border-radius:10px;padding:8px 12px;font-size:14px;line-height:1.35;text-shadow:none;max-width:min(60vw,320px)}
+#info b{font:700 26px/1 'Barlow Semi Condensed',sans-serif;font-variant-numeric:tabular-nums}
+#info .warn{color:#ffb27a}
+#hint{display:block;color:#c9ced4;margin-top:2px}
+#gauge{left:10px;bottom:118px;width:200px;background:rgba(22,24,27,.72);border-radius:10px;padding:6px 10px 8px;text-shadow:none;font-size:13px}
+#gauge .tr{position:relative;height:10px;border-radius:5px;margin-top:4px;background:linear-gradient(90deg,#e0443a 0 12%,#f2b233 12% 30%,#3fb56c 30% 70%,#f2b233 70% 88%,#e0443a 88%)}
+#gauge .nd{position:absolute;top:-4px;width:4px;height:18px;margin-left:-2px;background:#fff;border-radius:2px;box-shadow:0 0 3px #000}
+#look{left:10px;bottom:10px;display:flex;gap:6px}
+.btn{min-width:48px;height:48px;border-radius:12px;border:0;background:rgba(22,24,27,.78);color:#fff;font-weight:600;font-size:15px;cursor:pointer;padding:0 12px}
+.btn:active,.btn.held{background:var(--or);color:#16181b}
+#pedals{right:10px;bottom:10px;display:flex;flex-direction:column;gap:8px}
+#pedals .btn{width:112px;height:58px;font-size:16px}
+#wheelBox{left:50%;bottom:6px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
+#wheel{width:150px;height:150px;cursor:grab;touch-action:none}
+#wheelTxt{font-size:13px;background:rgba(22,24,27,.72);border-radius:8px;padding:1px 8px;text-shadow:none;white-space:nowrap}
+#done{right:132px;bottom:10px}
+#done .btn{height:44px}
+@media(max-width:600px){#done{right:10px;bottom:128px}#look{top:96px;bottom:auto}#gauge{bottom:10px!important;width:128px!important;font-size:12px}#wheel{width:112px;height:112px}#pedals .btn{width:92px;height:52px;font-size:14px}#gauge{bottom:68px;width:140px}#look .btn{min-width:44px;height:44px;padding:0 8px}#info{font-size:12px}#info b{font-size:21px}}
+</style>
+<main id="stage">
+  <canvas id="c" aria-label="Vue 3D du plateau"></canvas>
+  <div id="edit"><span>Glisser un piquet : le déplacer · Toucher un vide : en ajouter · Double-clic : supprimer. Départ B et zone d'arrêt A restent ceux de la fiche de base.</span>
+  <button class="btn" id="eReset">Repartir de la fiche</button><button class="btn" id="eOk">Terminer</button></div>
+  <div class="hud" id="info"><b id="chrono">0:00</b> <span id="lim">/ 5:00</span><br>
+    <span id="corr">Marches avant : 0</span> · <span id="spd">0,0 km/h</span><span id="rive"></span>
+    <span id="hint">Recule depuis le point B jusqu'à la zone blanche A.</span></div>
+  <div class="hud" id="done"><button class="btn" id="bDone" title="Entrée">J'ai terminé</button></div>
+  <div class="hud" id="gauge">Angle remorque <b id="artTxt">0°</b><div class="tr"><div class="nd" id="needle" style="left:50%"></div></div></div>
+  <div class="hud" id="look">
+    <button class="btn" id="lkL" title="Regarder par-dessus l'épaule gauche (A)">◀</button>
+    <button class="btn" id="lkF" title="Regarder devant">Devant</button>
+    <button class="btn" id="lkR" title="Regarder par-dessus l'épaule droite (E)">▶</button>
+  </div>
+  <div class="hud" id="wheelBox">
+    <svg id="wheel" viewBox="-100 -100 200 200" aria-label="Volant">
+      <g id="wg">
+        <circle r="86" fill="none" stroke="#1d1f23" stroke-width="18"/>
+        <circle r="86" fill="none" stroke="#3a3e45" stroke-width="3"/>
+        <path d="M-80 8 L-24 14 L0 34 L24 14 L80 8 M0 34 L0 80" stroke="#1d1f23" stroke-width="14" fill="none" stroke-linecap="round"/>
+        <circle r="24" fill="#2a2d33" stroke="#1d1f23" stroke-width="4"/>
+        <circle cy="-86" r="11" fill="#ff6a13" stroke="#fff" stroke-width="3"/>
+      </g>
+    </svg>
+    <div id="wheelTxt">Volant 0° · roues 0°</div>
+  </div>
+  <div class="hud" id="pedals">
+    <button class="btn" id="pF">▲ Avancer</button>
+    <button class="btn" id="pR">▼ Reculer</button>
+  </div>
+</main>
+
+<style>
+.ov{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,12,14,.55);padding:16px;z-index:5}
+.ov.show{display:flex}
+.card{background:var(--panel);color:var(--ink);border-radius:14px;max-width:560px;width:100%;max-height:100%;overflow:auto;padding:20px 22px;box-shadow:0 20px 50px rgba(0,0,0,.4)}
+.card h2{font:700 30px/1.08 'Barlow Semi Condensed',sans-serif;margin:0 0 8px;text-wrap:balance}
+.card p,.card li{margin:6px 0;color:var(--ink)}
+.card .mute{color:var(--mute);font-size:14px}
+.card kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px}
+.card .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.card .row button{height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:transparent;cursor:pointer}
+.card .row button.pri{background:var(--or);border-color:var(--or);color:#16181b;font-weight:600}
+.card label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.card input[type=range]{width:50%;accent-color:var(--or)}
+.card input[type=checkbox]{width:22px;height:22px;accent-color:var(--or)}
+.tip{border-left:4px solid var(--or);padding:4px 0 4px 12px;margin:10px 0}
+#edit{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:none;gap:8px;align-items:center;background:rgba(22,24,27,.85);color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;z-index:4;max-width:calc(100% - 20px);flex-wrap:wrap;justify-content:center}
+#edit.show{display:flex}
+#edit .btn{height:40px;font-size:14px}
+</style>
+<div class="ov" id="ovHelp"><div class="card">
+  <h2>Marche arrière entre les piquets</h2>
+  <p>Plateau réglementaire de 100 m × 7 m. Au départ, l'essieu avant de la voiture est sur la zone blanche du point <b>B</b>. Recule en marche arrière sinueuse entre les 19 piquets de la fiche et arrête l'<b>essieu arrière de la remorque</b> sur la zone blanche du point <b>A</b> (bande en bout de piste ou chevron). Ne touche aucun piquet, ne mords pas la ligne de rive avec un pneu et ne franchis pas la zone d'arrêt. Tu as 5 minutes. Tu peux t'arrêter et avancer pour te replacer.</p>
+  <p class="tip"><b>Repère orange en haut du volant</b> : en marche arrière, la remorque part du côté opposé à celui où tu tournes le haut du volant. Autre façon de le retenir : main en bas du volant, la remorque suit ta main. Donne de petits coups de volant et redresse tôt.</p>
+  <p><b>Clavier</b> : <kbd>↑</kbd> avancer · <kbd>↓</kbd> reculer · <kbd>←</kbd> <kbd>→</kbd> volant · <kbd>C</kbd> roues droites · <kbd>Maj</kbd> plus lent · <kbd>A</kbd> <kbd>E</kbd> tourner la tête · <kbd>V</kbd> vue · <kbd>R</kbd> recommencer · <kbd>D</kbd> démo · <kbd>Entrée</kbd> j'ai terminé.</p>
+  <p><b>Démo</b> : le simulateur fait le parcours à ta place, sans marche avant de correction. Suis-la en vue conducteur pour voir les gestes au volant et dans les rétros, ou en vue de dessus pour la trajectoire. Le bouton Vitesse l'accélère (×2, ×4).</p>
+  <p><b>Ligne de rive</b> : seul le pneu compte, pas la carrosserie. En vue de dessus et sur la mini-carte, les rectangles sur les véhicules montrent l'empreinte réelle des pneus : orange à moins de 15 cm de la ligne, rouge dessus. La distance du pneu le plus proche s'affiche en haut à gauche.</p>
+  <p><b>Tactile / souris</b> : fais tourner le volant, maintiens <i>Reculer</i> ou <i>Avancer</i>, utilise ◀ ▶ ou fais glisser la vue pour regarder par-dessus l'épaule.</p>
+  <p class="mute">Aire, repères et piquets relevés sur l'annexe 2 (plan du terrain groupe lourd) et l'annexe 3 (fiches de maniabilité BE n° 1 à 4) de l'arrêté du 10 janvier 2013 modifiant l'arrêté du 23 avril 2012, publié au Journal officiel du 18 janvier 2013. Les fiches ne sont pas à l'échelle : chaque piquet est repéré par sa colonne et sa rangée puis placé aux cotes officielles. Restent estimés : les piquets posés sur les repères de rive (à 3,20 m de l'axe), la position exacte du piquet de l'entonnoir et la position latérale du point B, placé ici sur l'axe de la piste. Voiture aux cotes d'un BMW X2 (2024), remorque fourgon tandem approchée. Vérifie avec ton moniteur ; tu peux ajuster les piquets dans Réglages › Modifier le tracé.</p>
+  <div class="row"><button class="pri" id="hGo">Commencer</button></div>
+</div></div>
+
+<div class="ov" id="ovSet"><div class="card">
+  <h2>Réglages</h2>
+  <label>Rétroviseurs orientés vers l'extérieur <span><b id="mTxt">8°</b></span></label>
+  <input type="range" id="rM" min="0" max="22" step="1" value="12" style="width:100%">
+  <label>Mini-carte vue de dessus <input type="checkbox" id="cMap" checked></label>
+  <label>Aides : trajectoire prévue de la remorque et angle <input type="checkbox" id="cAid" checked></label>
+  <p class="mute">En examen blanc, la mini-carte et les aides sont coupées et le dépassement des 5 minutes est éliminatoire.</p>
+  <div class="row"><button id="bEdit">Modifier le tracé</button><button class="pri" id="sOk">Fermer</button></div>
+</div></div>
+
+<div class="ov" id="ovMsg"><div class="card">
+  <h2 id="mT"></h2><p id="mB"></p>
+  <div class="row" id="mBtns"></div>
+</div></div>
+
+
+
+<script src="vendor/three.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const D2R=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const LS={get(k,d){try{const v=localStorage.getItem('beSim.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('beSim.'+k,JSON.stringify(v))}catch(e){}}};
+
+/* ---------- configuration ---------- */
+// BMW X2 U10 : empattement 2,692 m, porte-à-faux 0,885 / 0,977 m, largeur 1,845 m (2,104 m rétros), braquage Ø 11,7 m
+const CAR={L:2.692,h:1.08,back:-0.977,front:3.577,hw:0.9225,tw:0.79,ratio:16.9,maxWheel:540};
+// d = boule -> milieu du tandem ; ax = demi-entraxe du tandem ; hgt = hauteur de caisse au-dessus du plancher (0,65 m)
+const TRAILERS={
+  van:{d:2.75,len:3.05,w:1.93,hgt:1.75,col:0xeeeeea,ax:0.4},
+  plateau:{d:3.4,len:4.0,w:2.0,hgt:0.45,col:0x8f99a3,ax:0.42},
+  court:{d:2.5,len:2.6,w:1.75,hgt:0.45,col:0x7f8f62,ax:0.42}};
+const cfg=Object.assign({track:'f1',trailer:'van',mode:'train',mirOut:12,map:true,aids:true,seenHelp:false},LS.get('cfg',{}));
+if(!['f1','f2','f3','f4','perso'].includes(cfg.track))cfg.track='f1';if(!TRAILERS[cfg.trailer])cfg.trailer='van';
+const saveCfg=()=>LS.set('cfg',cfg);
+
+/* ---------- renderer & scene ---------- */
+const stage=$('#stage'), cv=$('#c');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio||1,2));
+R.outputEncoding=THREE.sRGBEncoding;
+R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;R.shadowMap.autoUpdate=false;
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0xa9c6db);scene.fog=new THREE.Fog(0xa9c6db,70,220);
+scene.add(new THREE.HemisphereLight(0xffffff,0x5d6350,0.8));
+const sun=new THREE.DirectionalLight(0xfff6e8,0.8);
+sun.position.set(40,45,-25);sun.target.position.set(26,0,3.5);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-26,right:26,top:18,bottom:-18,near:5,far:140});
+scene.add(sun,sun.target);
+const mat=(c,o={})=>new THREE.MeshLambertMaterial(Object.assign({color:c},o));
+
+function noiseTex(base,amp,rep){
+  const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+  g.fillStyle=base;g.fillRect(0,0,256,256);
+  for(let i=0;i<9000;i++){const v=Math.random()*amp|0;g.fillStyle=`rgba(${v>amp/2?255:0},${v>amp/2?255:0},${v>amp/2?255:0},${0.05+Math.random()*0.07})`;g.fillRect(Math.random()*256,Math.random()*256,2,2)}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep[0],rep[1]);t.encoding=THREE.sRGBEncoding;return t}
+function flat(w,d,m,x,z,y){const o=new THREE.Mesh(new THREE.PlaneGeometry(w,d),m);o.rotation.x=-Math.PI/2;o.position.set(x,y,z);o.receiveShadow=true;scene.add(o);return o}
+flat(500,500,mat(0x6f8a4e,{map:noiseTex('#6f8a4e',60,[80,80])}),50,3.5,-0.02);
+flat(112,17,mat(0x55595f,{map:noiseTex('#55595f',80,[56,8])}),50,3.5,0);
+const white=mat(0xf4f4f2);
+flat(100,0.10,white,50,0.05,0.006);flat(100,0.10,white,50,6.95,0.006);
+for(let x=0;x<7;x+=0.6){flat(0.05,0.3,white,0.03,x+0.15,0.006);flat(0.05,0.3,white,99.97,x+0.15,0.006)}
+// décor lointain pour les repères visuels
+for(let i=0;i<34;i++){const side=i%2?1:-1,x=-10+i*4+Math.random()*3,z=side>0?17+Math.random()*10:-10-Math.random()*10;
+  const tr=new THREE.Group();const tk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.25,2,8),mat(0x6b4f35));tk.position.y=1;
+  const cr=new THREE.Mesh(new THREE.ConeGeometry(1.6+Math.random(),4+Math.random()*2,9),mat(0x3f6a3a));cr.position.y=4;
+  tr.add(tk,cr);tr.position.set(x,0,z);tr.traverse(o=>o.castShadow=true);scene.add(tr)}
+{const b=new THREE.Mesh(new THREE.BoxGeometry(14,5,8),mat(0xd9d2c4));b.position.set(70,2.5,-14);b.castShadow=true;scene.add(b);
+ const b2=new THREE.Mesh(new THREE.BoxGeometry(10,4,6),mat(0xbfc7cf));b2.position.set(-14,2,3.5);scene.add(b2)}
+
+function textPlane(txt,size){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+  g.fillStyle='#fff';g.font='700 104px Barlow Semi Condensed, sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(txt,64,70);
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(size,size),new THREE.MeshLambertMaterial({map:t,transparent:true}));m.rotation.x=-Math.PI/2;return m}
+
+/* ---------- plateau officiel (annexes 2 et 3, JO du 18/01/2013) ---------- */
+// x : distance depuis l'extrémité "bande" (0) vers l'extrémité "chevron" (100) ; z : depuis la ligne de rive gauche
+const COLS=[8,10.5,16.5,25.5,27.5,32.5,37.5,40,42.5,56.5,61.5,64,66.5,71.5,76.5,79,81.5];
+const MARKS=[];
+for(const x of[8,10.5])for(const z of[0.5,2,3.5,5,6.5])MARKS.push([x,z]);
+for(const x of[16.5,25.5,27.5,40,42.5])for(const z of[2,3.5,5])MARKS.push([x,z]);
+for(const x of[32.5,37.5,56.5,61.5,64,66.5,71.5,76.5,79,81.5])MARKS.push([x,3.5]);
+// entonnoir : 1re croix à 2 m de l'angle intérieur du chevron (y = ±2,25), puis 4 m et 8 m plus loin
+const FUN=[[93.06,1.25],[89.19,2.25],[85.32,3.25]];
+const FUN_ANG=Math.atan2(0.5,1.936); // pente du trait de guidage : 0,5 m de dévers sur 2 m
+for(const[x,z]of FUN){MARKS.push([x,z],[x,7-z])}
+// chevron : pointe extérieure x = 96,5, angles x = 96,0 à y = ±2,75 ; bande de 1 m de profondeur
+const CHEV={tip:96.5,corner:96.0,half:2.75,depth:1.0};
+const chevOut=z=>CHEV.tip-(CHEV.tip-CHEV.corner)*Math.min(1,Math.abs(z-3.5)/CHEV.half);
+const chevIn=z=>chevOut(z)-CHEV.depth;
+const ON_L=0.3; // piquet sur un repère de rive : y = ±3,2 (bout du pied du T), estimé
+function layout1(){const q=[];
+  for(const x of[8,10.5])q.push({x,z:3.5},{x,z:6.5});
+  for(const x of[37.5,42.5])q.push({x,z:ON_L},{x,z:3.5});
+  for(const x of[64,66.5,71.5,76.5,79])q.push({x,z:3.5},{x,z:7-ON_L});
+  q.push({x:93.1,z:1.25});return q}
+const mirrorZ=q=>q.map(p=>({x:p.x,z:+(7-p.z).toFixed(3)}));
+const FICHES={
+  // fiches 1 et 2 : départ en biais, parallèle au trait de guidage de l'entonnoir (≈ 14,5°)
+  f1:{pq:()=>layout1(),        start:{end:'chev',z:1.9,th:-FUN_ANG},zone:{kind:'band',z:5.0}},
+  f2:{pq:()=>mirrorZ(layout1()),start:{end:'chev',z:5.1,th:FUN_ANG},zone:{kind:'band',z:2.0}},
+  f3:{pq:()=>layout1(),        start:{end:'band',z:5.0},zone:{kind:'chev',z:3.5}},
+  f4:{pq:()=>mirrorZ(layout1()),start:{end:'band',z:2.0},zone:{kind:'chev',z:3.5}}};
+let custom=LS.get('custom2',null);
+function ficheTrack(id){const f=FICHES[id];return {base:id,pq:f.pq()}}
+function currentTrack(){
+  if(cfg.track==='perso'){if(!custom||!FICHES[custom.base])custom=ficheTrack('f1');return custom}
+  return ficheTrack(cfg.track)}
+let track=null;
+const FI=()=>FICHES[track.base];
+const travelDir=()=>FI().zone.kind==='band'?-1:1; // sens de la marche arrière en x
+function onZone(x,z){const k=FI().zone.kind;
+  if(k==='band')return x>=3.5&&x<=4.5&&z>=0.5&&z<=6.5;
+  if(Math.abs(z-3.5)>CHEV.half)return false;const xi=chevIn(z);return x>=xi&&x<=xi+CHEV.depth}
+function zoneCenterX(z){return FI().zone.kind==='band'?4.0:chevIn(z)+CHEV.depth/2}
+function pastZone(x,z){return FI().zone.kind==='band'?x<3.5-0.02:x>chevOut(z)+0.02}
+
+const trackGroup=new THREE.Group();scene.add(trackGroup);
+const poleGeo=new THREE.CylinderGeometry(0.035,0.035,0.5,10),baseGeo=new THREE.CylinderGeometry(0.2,0.24,0.05,16);
+const orange=mat(0xff6a13),pwhite=mat(0xf2f2f2),dark=mat(0x2a2d31),steel=mat(0x9a9ea3);
+// marquages fixes (annexe 2) : bande « ligne », chevron, traits de guidage, croix, repères en T
+{const g=new THREE.Group();scene.add(g);
+ const fl=(w,d,x,z,a=0)=>{const o=new THREE.Mesh(new THREE.PlaneGeometry(w,d),white);o.rotation.set(-Math.PI/2,0,a);o.position.set(x,0.007,z);o.receiveShadow=true;g.add(o)};
+ const seg=(x1,z1,x2,z2,w)=>fl(Math.hypot(x2-x1,z2-z1),w,(x1+x2)/2,(z1+z2)/2,-Math.atan2(z2-z1,x2-x1));
+ for(const[z0,z1]of[[0.5,1.975],[2.025,3.475],[3.525,4.975],[5.025,6.5]])fl(1,z1-z0,4.0,(z0+z1)/2);
+ for(const z of[1,3,4,6])fl(0.2,0.05,4.6,z);
+ const sh=new THREE.Shape();const P=(x,z)=>[x,-z],zt=3.5-CHEV.half,zb=3.5+CHEV.half;
+ sh.moveTo(...P(chevIn(zt),zt));sh.lineTo(...P(chevIn(3.5),3.5));sh.lineTo(...P(chevIn(zb),zb));
+ sh.lineTo(...P(chevOut(zb),zb));sh.lineTo(...P(chevOut(3.5),3.5));sh.lineTo(...P(chevOut(zt),zt));sh.closePath();
+ const ch=new THREE.Mesh(new THREE.ShapeGeometry(sh),white);ch.rotation.x=-Math.PI/2;ch.position.y=0.007;ch.receiveShadow=true;g.add(ch);
+ seg(chevIn(zt),zt,FUN[0][0],FUN[0][1],0.05);seg(chevIn(zb),zb,FUN[0][0],7-FUN[0][1],0.05);
+ for(const[x,z]of MARKS){fl(0.4,0.05,x,z);fl(0.05,0.4,x,z)}
+ for(const x of COLS.slice(2,16)){fl(0.05,0.2,x,0.2);fl(0.05,0.2,x,6.8)}}
+function textPlane(txt,size){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+  g.fillStyle='#fff';g.font='700 104px Barlow Semi Condensed, sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(txt,64,70);
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(size,size),new THREE.MeshLambertMaterial({map:t,transparent:true}));m.rotation.x=-Math.PI/2;return m}
+let piquets=[];
+function buildTrack(){
+  trackGroup.clear();piquets=[];
+  for(const p of track.pq){
+    const g=new THREE.Group();g.position.set(p.x,0,p.z);
+    const b=new THREE.Mesh(baseGeo,steel);b.position.y=0.025;
+    const pole=new THREE.Group();
+    const a=new THREE.Mesh(poleGeo,orange);a.position.y=0.3;const c=new THREE.Mesh(poleGeo,pwhite);c.scale.y=0.4;c.position.y=0.65;
+    const d=new THREE.Mesh(poleGeo,orange);d.scale.y=0.5;d.position.y=0.9;
+    pole.add(a,c,d);g.add(b,pole);g.traverse(o=>{o.castShadow=true});trackGroup.add(g);
+    piquets.push({p,g,pole,hit:false})}
+  const f=FI(),endX=k=>k==='band'?1.9:98.3;
+  const A=textPlane('A',1.4);A.position.set(endX(f.zone.kind),0.008,f.zone.z);trackGroup.add(A);
+  const B=textPlane('B',1.4);B.position.set(endX(f.start.end),0.008,f.start.z);trackGroup.add(B);
+  R.shadowMap.needsUpdate=true}
+
+/* ---------- véhicules ---------- */
+const TR=()=>TRAILERS[cfg.trailer];
+const car=new THREE.Group();scene.add(car);
+const box=(w,h,d,m,x,y,z)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;return o};
+{const body=mat(0x1f4f8f),inner=mat(0x3a3d42);
+ car.add(box(4.554,0.58,1.845,body,1.3,0.59,0));
+ car.add(box(2.8,0.62,1.68,new THREE.MeshLambertMaterial({color:0x2b3a48,transparent:true,opacity:0.5}),0.8,1.19,0));
+ car.add(box(2.8,0.06,1.7,[body,body,body,inner,body,body],0.8,1.53,0));
+ car.add(box(0.45,0.14,1.6,inner,2.0,0.95,0));
+ for(const s of[-1,1]){car.add(box(0.12,0.16,0.21,dark,1.95,1.0,s*0.947))}
+ car.add(box(0.14,0.14,0.14,mat(0x555555),-CAR.h,0.45,0));
+ const wg=new THREE.CylinderGeometry(0.33,0.33,0.22,18);wg.rotateX(Math.PI/2);const tm=mat(0x18191b);
+ car.userData.fw=[];
+ for(const[x,z]of[[0,-CAR.tw],[0,CAR.tw],[CAR.L,-CAR.tw],[CAR.L,CAR.tw]]){const w=new THREE.Mesh(wg,tm);w.castShadow=true;
+   if(x>0){const p=new THREE.Group();p.position.set(x,0.33,z);p.add(w);car.add(p);car.userData.fw.push(p)}else{w.position.set(x,0.33,z);car.add(w)}}}
+let trailer=null;
+function buildTrailer(){
+  if(trailer)scene.remove(trailer);
+  const t=TR();trailer=new THREE.Group();const m=mat(t.col),half=t.len/2;
+  trailer.add(box(t.len,0.1,t.w,m,0,0.6,0));
+  if(t.hgt>1)trailer.add(box(t.len,t.hgt,t.w,m,0,0.65+t.hgt/2,0));
+  else for(const s of[-1,1]){trailer.add(box(t.len,t.hgt,0.05,m,0,0.65+t.hgt/2,s*(t.w/2-0.025)))}
+  if(t.hgt<1){trailer.add(box(0.05,t.hgt,t.w,m,half-0.025,0.65+t.hgt/2,0),box(0.05,t.hgt,t.w,m,-half+0.025,0.65+t.hgt/2,0))}
+  const dl=t.d-half;
+  for(const s of[-1,1]){const len=Math.hypot(dl,0.65),bar=box(len,0.08,0.08,dark,half+dl/2,0.45,s*0.33);bar.rotation.y=s*Math.atan2(0.65,dl);trailer.add(bar)}
+  trailer.add(box(0.3,0.1,0.12,dark,t.d-0.1,0.45,0));
+  const wg=new THREE.CylinderGeometry(0.3,0.3,0.2,16);wg.rotateX(Math.PI/2);
+  for(const x of[-t.ax,t.ax])for(const s of[-1,1]){const w=new THREE.Mesh(wg,mat(0x18191b));w.position.set(x,0.3,s*(t.w/2-0.22));w.castShadow=true;trailer.add(w)}
+  scene.add(trailer)}
+
+/* ---------- empreintes des pneus, visibles seulement en vue de dessus ---------- */
+const fpMat={ok:new THREE.MeshBasicMaterial({color:0x111214}),near:new THREE.MeshBasicMaterial({color:0xffb020}),bad:new THREE.MeshBasicMaterial({color:0xe0352b})};
+const FP=[];for(let i=0;i<8;i++){const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1),fpMat.ok);m.rotation.x=-Math.PI/2;m.position.y=3;m.layers.set(1);scene.add(m);FP.push(m)}
+function updateFootprints(){let minC=9;tires().forEach((T,i)=>{const c=tireClear(T),m=FP[i];minC=Math.min(minC,c);
+  m.position.set(T.x,3,T.z);m.rotation.z=-T.b;m.scale.set(PATCH*2+0.08,T.hw*2,1);m.material=c<0?fpMat.bad:c<0.15?fpMat.near:fpMat.ok});return minC}
+
+/* ---------- aides : trajectoire prévue ---------- */
+const NP=90;
+const mkLine=c=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(NP*3),3));const l=new THREE.Line(g,new THREE.LineBasicMaterial({color:c}));l.frustumCulled=false;scene.add(l);return l};
+const aidL=mkLine(0x2bff88),aidR=mkLine(0x2bff88);
+
+/* ---------- état & cinématique ---------- */
+const S={x:0,z:0,th:0,phi:0,v:0,steer:0};
+let run={t:0,started:false,over:false,corr:0,lastDir:0,fail:null,ign:new Set()};
+let demo=null; // {speed} quand le pilote automatique conduit
+function resetPose(){
+  // le repère de départ est l'essieu avant de la voiture, posé sur la zone B
+  const f=FI(),z0=f.start.z,th=f.start.th!=null?f.start.th:f.start.end==='chev'?0:Math.PI,xf=f.start.end==='chev'?chevIn(z0)+CHEV.depth/2:4.0;
+  Object.assign(S,{x:xf-CAR.L*Math.cos(th),z:z0-CAR.L*Math.sin(th),th,phi:th,v:0,steer:0});
+  run={t:0,started:false,over:false,corr:0,lastDir:0,fail:null,ign:new Set()};
+  for(const q of piquets){q.hit=false;q.pole.rotation.set(0,0,0)}
+  hideMsg();R.shadowMap.needsUpdate=true}
+function step(s,v,dt){
+  const d=TR().d,del=s.steer/CAR.ratio*D2R,c=Math.cos(s.th),sn=Math.sin(s.th);
+  const thd=v*Math.tan(del)/CAR.L;
+  const px=v*c+CAR.h*thd*sn,pz=v*sn-CAR.h*thd*c;
+  const phid=(-px*Math.sin(s.phi)+pz*Math.cos(s.phi))/d;
+  s.x+=v*c*dt;s.z+=v*sn*dt;s.th+=thd*dt;s.phi+=phid*dt}
+function axle(s){const d=TR().d,hx=s.x-CAR.h*Math.cos(s.th),hz=s.z-CAR.h*Math.sin(s.th);
+  return {hx,hz,x:hx-d*Math.cos(s.phi),z:hz-d*Math.sin(s.phi)}}
+const art=s=>Math.atan2(Math.sin(s.th-s.phi),Math.cos(s.th-s.phi));
+function rearAxle(s){const A=axle(s),a=TR().ax;return {x:A.x-a*Math.cos(s.phi),z:A.z-a*Math.sin(s.phi)}}
+function inBox(px,pz,cx,cz,a,x0,x1,hw,r){const dx=px-cx,dz=pz-cz,c=Math.cos(a),s=Math.sin(a);
+  const lx=dx*c+dz*s,lz=-dx*s+dz*c;return lx>=x0-r&&lx<=x1+r&&Math.abs(lz)<=hw+r}
+// pneus : empreinte au sol de 0,24 m de long, largeur réelle ; les roues avant suivent le braquage
+const PATCH=0.12;
+function tires(){const t=TR(),A=axle(S),d=S.steer/CAR.ratio*D2R,out=[];
+  for(const[lx,lz,fr]of[[0,CAR.tw,0],[0,-CAR.tw,0],[CAR.L,CAR.tw,1],[CAR.L,-CAR.tw,1]])out.push({o:'car',cx:S.x,cz:S.z,a:S.th,lx,lz,ra:fr?d:0,hw:0.11});
+  for(const lx of[-t.ax,t.ax])for(const sg of[-1,1])out.push({o:'tr',cx:A.x,cz:A.z,a:S.phi,lx,lz:sg*(t.w/2-0.22),ra:0,hw:0.10});
+  return out}
+function tireClear(T){const c=Math.cos(T.a),s=Math.sin(T.a),x=T.cx+T.lx*c-T.lz*s,z=T.cz+T.lx*s+T.lz*c,b=T.a+T.ra,cb=Math.cos(b),sb=Math.sin(b);
+  let m=9;for(const[u,w]of[[PATCH,T.hw],[PATCH,-T.hw],[-PATCH,T.hw],[-PATCH,-T.hw]]){const zz=z+u*sb+w*cb,xx=x+u*cb-w*sb;if(xx>0&&xx<100)m=Math.min(m,zz-0.10,6.90-zz)}
+  T.x=x;T.z=z;T.b=b;return m}
+function checks(){
+  const t=TR(),A=axle(S),ig=run.ign;
+  for(const q of piquets){if(q.hit)continue;const{x,z}=q.p;
+    const hit=inBox(x,z,S.x,S.z,S.th,CAR.back,CAR.front,CAR.hw,0.035)||inBox(x,z,S.x,S.z,S.th,1.86,2.04,1.052,0.035)
+      ||inBox(x,z,A.x,A.z,S.phi,-t.len/2,t.len/2,t.w/2,0.035)||inBox(x,z,A.x,A.z,S.phi,t.len/2,t.d,0.36,0.035);
+    if(hit){q.hit=true;const ang=Math.atan2(z-S.z,x-S.x);q.pole.rotation.set(Math.sin(ang)*0.45,0,-Math.cos(ang)*0.45);R.shadowMap.needsUpdate=true;return ['pq','Piquet touché']}}
+  // une faute déjà acceptée (« Continuer quand même ») ne se redéclenche qu'après avoir cessé
+  for(const[k,m,f]of faultConds()){if(!f()){ig.delete(k);continue}if(!ig.has(k))return [k,m]}
+  return null}
+function faultConds(){const t=TR(),A=axle(S);
+  return [
+    ['rc','Ligne de rive mordue par un pneu de la voiture',()=>tires().some(T=>T.o==='car'&&tireClear(T)<0)],
+    ['rt','Ligne de rive mordue par un pneu de la remorque',()=>tires().some(T=>T.o==='tr'&&tireClear(T)<0)],
+    ['jk','Mise en portefeuille : la remorque touche la voiture',()=>Math.abs(art(S))>75*D2R],
+    ['zn',"Zone d'arrêt de précision franchie",()=>{const ra=rearAxle(S);return pastZone(ra.x,ra.z)}],
+    ['out',"Sortie de l'aire de manœuvre",()=>{const fx=S.x+CAR.front*Math.cos(S.th);return fx<-0.5||fx>100.5}],
+    ['tm','Temps dépassé (5 minutes)',()=>cfg.mode==='exam'&&run.t>300]]}
+
+/* ---------- pilote automatique (démo) ---------- */
+// ligne idéale de l'essieu (milieu du tandem) de la remorque, fiche 1 ; miroir pour les fiches 2 et 4
+// [x, z, pente dz/dx] — fiches 1/2 : sortie en biais de l'entonnoir ; fiches 3/4 : arrivée sur l'axe
+const WPS_DEP=[[0,5.0],[12.5,5.0],[35.5,1.9],[44.5,1.9],[62,5.1],[82,5.1],[89.5,3.53,-0.2577],[100,0.82,-0.2577]];
+const WPS_ARR=[[0,5.0],[12.5,5.0],[35.5,1.9],[44.5,1.9],[62,5.1],[83,5.1],[92,3.5],[100,3.5]];
+const AP={la:5.0,k1:1.6,k2:2.6};
+function zref(x){const b=track.base,mir=b==='f2'||b==='f4',W=b==='f1'||b==='f2'?WPS_DEP:WPS_ARR;let z=W[W.length-1][1];
+  if(x<=W[0][0])z=W[0][1];
+  for(let i=0;i<W.length-1;i++){const[x0,z0,m0=0]=W[i],[x1,z1,m1=0]=W[i+1];if(x>=x0&&x<=x1){const D=x1-x0,u=(x-x0)/D,u2=u*u,u3=u2*u;
+    z=(2*u3-3*u2+1)*z0+(u3-2*u2+u)*D*m0+(-2*u3+3*u2)*z1+(u3-u2)*D*m1;break}}
+  return mir?7-z:z}
+function autopilot(){
+  const A=axle(S),dir=travelDir(),la=A.x+dir*AP.la,tz=zref(la);
+  const want=Math.atan2(tz-A.z,la-A.x),travel=S.phi+Math.PI;
+  const e=Math.atan2(Math.sin(want-travel),Math.cos(want-travel));
+  const artDes=clamp(-AP.k1*e,-38*D2R,38*D2R),dmax=CAR.maxWheel/CAR.ratio*D2R;
+  const del=clamp(AP.k2*(art(S)-artDes),-dmax,dmax);
+  const ra=rearAxle(S),rem=(zoneCenterX(ra.z)-ra.x)*dir;
+  const v=rem<=0.03?0:-Math.min(0.8,Math.max(0.12,rem*0.35));
+  return {steer:del/D2R*CAR.ratio,v,done:rem<=0.03&&Math.abs(S.v)<0.02}}
+function stopDemo(){demo=null;syncDemo()}
+function syncDemo(){$('#bDemo').textContent=demo?'Arrêter la démo':'Démo';$('#bDemo').classList.toggle('on',!!demo);
+  $('#bSpd').hidden=!demo;if(demo)$('#bSpd').textContent='Vitesse ×'+demo.speed}
+function startDemo(){const sp=demo?demo.speed:1;resetPose();demo={speed:sp};syncDemo()}
+// essai complet hors affichage (tests)
+function demoHeadless(){startDemo();const dt=1/60;let i=0;
+  while(demo&&!run.over&&i<60*400){const a=autopilot();S.steer=clamp(S.steer+clamp(a.steer-S.steer,-500*dt,500*dt),-CAR.maxWheel,CAR.maxWheel);
+    S.v+=clamp(a.v-S.v,-1.4*dt,1.4*dt);if(Math.abs(S.v)>0.01)run.started=true;run.t+=dt;for(let k=0;k<4;k++)step(S,S.v,dt/4);
+    const why=checks();if(why){stopDemo();return {ok:false,why:why[1],t:run.t,x:S.x,z:S.z}}
+    if(a.done){stopDemo();const ra=rearAxle(S);return {ok:onZone(ra.x,ra.z),t:run.t,ra}}i++}
+  stopDemo();return {ok:false,why:'timeout',S:{...S}}}
+
+/* ---------- caméras ---------- */
+const drv=new THREE.PerspectiveCamera(72,1,0.05,400);
+const mL=new THREE.PerspectiveCamera(22,1.45,0.05,300),mR=new THREE.PerspectiveCamera(27,1.45,0.05,300);
+const top=new THREE.OrthographicCamera(-1,1,1,-1,1,200);top.up.set(0,0,-1);
+const mapCam=new THREE.OrthographicCamera(-1,1,1,-1,1,200);mapCam.up.set(0,0,-1);
+top.layers.enable(1);mapCam.layers.enable(1);
+const rtL=new THREE.WebGLRenderTarget(512,352),rtR=new THREE.WebGLRenderTarget(512,352);
+const ov=new THREE.Scene(),ovCam=new THREE.OrthographicCamera(0,1,1,0,-10,10);
+function mirrorMesh(rt){const g=new THREE.PlaneGeometry(1,1),uv=g.attributes.uv;for(let i=0;i<uv.count;i++)uv.setX(i,1-uv.getX(i));
+  const frame=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({color:0x141518}));frame.position.z=-1;
+  const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:rt.texture}));const grp=new THREE.Group();grp.add(frame,m);ov.add(grp);return{grp,frame,m}}
+const MIR=[mirrorMesh(rtL),mirrorMesh(rtR)];
+let W=1,H=1,view='drv',yaw=0,yawT=0,topW=34,edit=false;
+const mapRect={x:0,y:0,w:0,h:0};
+function layout(){
+  W=stage.clientWidth;H=stage.clientHeight;R.setSize(W,H,false);
+  drv.aspect=W/H;drv.updateProjectionMatrix();
+  ovCam.right=W;ovCam.top=H;ovCam.updateProjectionMatrix();
+  const mw=W<600?W*0.46:Math.min(W*0.27,290),mh=mw/1.45,y=W<600?H*0.44:H*0.5,pad=W<600?6:10;
+  MIR[0].grp.position.set(pad+mw/2,y,0);MIR[1].grp.position.set(W-pad-mw/2,y,0);
+  for(const M of MIR){M.m.scale.set(mw,mh,1);M.frame.scale.set(mw+10,mh+10,1)}
+  const dpr=R.getPixelRatio();for(const rt of[rtL,rtR])rt.setSize(Math.round(mw*dpr),Math.round(mh*dpr));
+  mapRect.w=Math.min(W*0.42,340);mapRect.h=mapRect.w*0.42;mapRect.x=W-mapRect.w-10;mapRect.y=H-mapRect.h-10;
+}
+new ResizeObserver(layout).observe(stage);
+function setOrtho(cam,cx,cz,w,aspect){const h=w/aspect;Object.assign(cam,{left:-w/2,right:w/2,top:h/2,bottom:-h/2});cam.position.set(cx,60,cz);cam.lookAt(cx,0,cz);cam.updateProjectionMatrix()}
+function local(lx,ly,lz,th){return new THREE.Vector3(S.x+lx*Math.cos(th)-lz*Math.sin(th),ly,S.z+lx*Math.sin(th)+lz*Math.cos(th))}
+function placeCams(){
+  const th=S.th,right=clamp((yaw-50)/100,0,1),left=clamp((-yaw-50)/100,0,1);
+  const eye=local(1.3-0.25*(right+left),1.2,-0.37+0.3*right-0.12*left,th);
+  drv.position.copy(eye);const a=th+yaw*D2R,p=(-6-8*(right+left))*D2R;
+  drv.lookAt(eye.x+Math.cos(a)*Math.cos(p),eye.y+Math.sin(p),eye.z+Math.sin(a)*Math.cos(p));
+  const o=cfg.mirOut*D2R;
+  for(const[c,s]of[[mL,-1],[mR,1]]){const e=local(1.95,1.02,s*1.1,th);c.position.copy(e);const b=th+Math.PI-s*o;c.lookAt(e.x+Math.cos(b),e.y-0.09,e.z+Math.sin(b))}
+  const A=axle(S),cx=(S.x+A.x)/2+0.5,cz=(S.z+A.z)/2;
+  setOrtho(mapCam,cx,cz,17,mapRect.w/mapRect.h);
+  if(edit)setOrtho(top,50,3.5,Math.max(104,9*W/H),W/H);else setOrtho(top,cx,cz,topW,W/H);
+  sun.target.position.set(cx,0,3.5);sun.position.set(cx+14,45,-25)}
+
+/* ---------- entrées ---------- */
+const keys=new Set();let hold={f:false,r:false};
+addEventListener('keydown',e=>{if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return;
+  const k=e.key;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(k))e.preventDefault();
+  keys.add(k.length===1?k.toLowerCase():k);
+  if(k==='v'||k==='V')toggleView();if(k==='r'||k==='R'){stopDemo();resetPose()}if(k==='d'||k==='D')demo?stopDemo():startDemo();if(k==='c'||k==='C')S.steer=0;if(k==='Enter')finish()});
+addEventListener('keyup',e=>keys.delete(e.key.length===1?e.key.toLowerCase():e.key));
+addEventListener('blur',()=>{keys.clear();hold.f=hold.r=false});
+function holdBtn(el,k){const on=e=>{e.preventDefault();hold[k]=true;el.classList.add('held');el.setPointerCapture?.(e.pointerId)},off=()=>{hold[k]=false;el.classList.remove('held')};
+  el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);el.addEventListener('pointercancel',off);el.addEventListener('lostpointercapture',off)}
+holdBtn($('#pF'),'f');holdBtn($('#pR'),'r');
+// volant : rotation par glisser autour du centre
+{const el=$('#wheel');let last=null;
+ const ang=e=>{const r=el.getBoundingClientRect();return Math.atan2(e.clientY-(r.top+r.height/2),e.clientX-(r.left+r.width/2))/D2R};
+ el.addEventListener('pointerdown',e=>{e.preventDefault();last=ang(e);el.setPointerCapture(e.pointerId);el.style.cursor='grabbing'});
+ el.addEventListener('pointermove',e=>{if(last==null)return;const a=ang(e);let d=a-last;if(d>180)d-=360;if(d<-180)d+=360;last=a;S.steer=clamp(S.steer+d,-CAR.maxWheel,CAR.maxWheel)});
+ const up=()=>{last=null;el.style.cursor='grab'};el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)}
+$('#lkL').onclick=()=>yawT=yawT<=-100?-60:-150;$('#lkR').onclick=()=>yawT=yawT>=100?60:150;$('#lkF').onclick=()=>yawT=0;
+// regard / édition sur la vue
+{let drag=null;
+ const world=e=>{const r=cv.getBoundingClientRect(),n=new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
+   const rc=new THREE.Raycaster();rc.setFromCamera(n,top);const p=new THREE.Vector3();rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),p);return p};
+ const near=p=>{let b=null,bd=0.7;for(const q of piquets){const d=Math.hypot(q.p.x-p.x,q.p.z-p.z);if(d<bd){bd=d;b=q}}return b};
+ cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);
+   if(edit){const p=world(e);let q=near(p);
+     if(!q&&p.x>0&&p.x<100&&p.z>0&&p.z<7){track.pq.push({x:+p.x.toFixed(2),z:+p.z.toFixed(2)});saveCustom();buildTrack();q=near(p)}
+     drag={q};return}
+   drag={x:e.clientX,yaw:yawT}});
+ cv.addEventListener('pointermove',e=>{if(!drag)return;
+   if(edit){if(!drag.q)return;const p=world(e);drag.q.p.x=clamp(p.x,0.2,99.8);drag.q.p.z=clamp(p.z,0.2,6.8);drag.q.g.position.set(drag.q.p.x,0,drag.q.p.z);return}
+   if(view==='drv')yawT=clamp(drag.yaw+(e.clientX-drag.x)*0.35,-170,170)});
+ const up=()=>{if(edit&&drag&&drag.q){saveCustom();buildTrack()}drag=null};
+ cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+ cv.addEventListener('dblclick',e=>{if(!edit)return;const q=near(world(e));if(q){track.pq.splice(track.pq.indexOf(q.p),1);saveCustom();buildTrack()}});
+ cv.addEventListener('wheel',e=>{if(view!=='top'||edit)return;e.preventDefault();topW=clamp(topW*(e.deltaY>0?1.1:0.9),12,118)},{passive:false})}
+function saveCustom(){custom=track;LS.set('custom2',custom)}
+
+/* ---------- interface ---------- */
+const ovs={help:$('#ovHelp'),set:$('#ovSet'),msg:$('#ovMsg')};
+const show=(o,b)=>ovs[o].classList.toggle('show',b);
+function hideMsg(){show('msg',false)}
+function msg(t,b,btns){$('#mT').textContent=t;$('#mB').textContent=b;const r=$('#mBtns');r.innerHTML='';
+  for(const[l,f,pri]of btns){const x=document.createElement('button');x.textContent=l;if(pri)x.className='pri';x.onclick=f;r.appendChild(x)}show('msg',true)}
+const fmt=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+function fail(key,reason){run.over=true;run.fail=reason;S.v=0;
+  const wasDemo=!!demo;stopDemo();
+  const btns=[['Recommencer',resetPose,1]];
+  if(cfg.mode==='train'&&!wasDemo)btns.push(['Continuer quand même',()=>{run.ign.add(key);for(const[k,,f]of faultConds())if(f())run.ign.add(k);run.over=false;hideMsg()}]);
+  msg('Exercice interrompu',reason+'. À l\'examen, le résultat de la maniabilité serait défavorable.',btns)}
+function finish(){
+  if(run.over||!run.started)return;
+  if(Math.abs(S.v)>0.05){msg('Arrête-toi d\'abord','Immobilise l\'ensemble avant d\'annoncer la fin de l\'exercice.',[['OK',hideMsg,1]]);return}
+  const ra=rearAxle(S);run.over=true;
+  if(onZone(ra.x,ra.z)){
+    msg('Exercice réussi',`Essieu arrière de la remorque sur la zone blanche, en ${fmt(run.t)}, avec ${run.corr} marche${run.corr>1?'s':''} avant de correction.${run.t>300?' Attention : plus de 5 minutes, ce serait éliminatoire à l\'examen.':''}`,[['Recommencer',resetPose,1]])}
+  else{const e=(zoneCenterX(ra.z)-ra.x)*travelDir(),tol=0.5;
+    msg('Arrêt hors zone',`L'essieu arrière de la remorque est à ${Math.abs(e).toFixed(2).replace('.',',')} m ${e>0?'avant':'après'} le milieu de la zone (tolérance ± ${tol.toFixed(2).replace('.',',')} m).`,
+      [['Recommencer',resetPose,1],['Continuer',()=>{run.over=false;hideMsg()}]])}}
+function toggleView(){view=view==='drv'?'top':'drv';if(view==='drv'&&edit)endEdit();syncUI()}
+function syncUI(){
+  const exam=cfg.mode==='exam';
+  $('#bView').textContent=view==='drv'?'Vue dessus':'Vue conducteur';
+  $('#gauge').style.display=cfg.aids&&!exam?'':'none';
+  $('#look').style.display=view==='drv'?'flex':'none';
+  $('#lim').classList.toggle('warn',exam);
+  $('#edit').classList.toggle('show',edit);
+  for(const id of['#info','#done','#wheelBox','#pedals'])$(id).style.display=edit?'none':'';if(edit)$('#gauge').style.display='none';
+  $('#mTxt').textContent=cfg.mirOut+'°';
+  $('#rM').value=cfg.mirOut;$('#cMap').checked=cfg.map;$('#cAid').checked=cfg.aids;
+  $('#selTrack').value=cfg.track;$('#selTrailer').value=cfg.trailer;$('#selMode').value=cfg.mode;
+  layout()}
+function rebuild(){stopDemo();track=currentTrack();buildTrailer();buildTrack();resetPose();syncUI();saveCfg()}
+$('#selTrack').onchange=e=>{cfg.track=e.target.value;rebuild()};
+$('#selTrailer').onchange=e=>{cfg.trailer=e.target.value;rebuild()};
+$('#selMode').onchange=e=>{cfg.mode=e.target.value;resetPose();syncUI();saveCfg()};
+$('#bView').onclick=toggleView;$('#bReset').onclick=()=>{stopDemo();resetPose()};
+$('#bDemo').onclick=()=>demo?stopDemo():startDemo();
+$('#bSpd').onclick=()=>{if(demo){demo.speed=demo.speed>=4?1:demo.speed*2;syncDemo()}};
+$('#bSet').onclick=()=>show('set',true);$('#sOk').onclick=()=>show('set',false);
+$('#bHelp').onclick=()=>show('help',true);$('#hGo').onclick=()=>{show('help',false);cfg.seenHelp=true;saveCfg()};
+$('#bDone').onclick=finish;
+$('#rM').oninput=e=>{cfg.mirOut=+e.target.value;syncUI();saveCfg()};
+$('#cMap').onchange=e=>{cfg.map=e.target.checked;syncUI();saveCfg()};
+$('#cAid').onchange=e=>{cfg.aids=e.target.checked;syncUI();saveCfg()};
+$('#bEdit').onclick=()=>{show('set',false);if(cfg.track!=='perso'){custom=JSON.parse(JSON.stringify(track));cfg.track='perso';LS.set('custom2',custom)}
+  edit=true;view='top';rebuild()};
+function endEdit(){edit=false;syncUI()}
+$('#eOk').onclick=()=>{endEdit();resetPose()};
+$('#eReset').onclick=()=>{custom=ficheTrack(custom&&FICHES[custom.base]?custom.base:'f1');LS.set('custom2',custom);rebuild()};
+
+/* ---------- boucle ---------- */
+let prev=performance.now();
+function updateAids(){
+  const on=cfg.aids&&cfg.mode!=='exam'&&!edit;aidL.visible=aidR.visible=on;if(!on)return;
+  const s={...S},t=TR(),dir=run.lastDir>0&&S.v>=0?1:-1,pl=aidL.geometry.attributes.position,pr=aidR.geometry.attributes.position;
+  for(let i=0;i<NP;i++){const A=axle(s),n=[-Math.sin(s.phi),Math.cos(s.phi)],e=dir<0?-t.len/2:t.len/2,ex=A.x+e*Math.cos(s.phi),ez=A.z+e*Math.sin(s.phi);
+    pl.setXYZ(i,ex+n[0]*t.w/2,0.03,ez+n[1]*t.w/2);pr.setXYZ(i,ex-n[0]*t.w/2,0.03,ez-n[1]*t.w/2);
+    if(Math.abs(art(s))<80*D2R)for(let k=0;k<2;k++)step(s,dir,0.05)}
+  pl.needsUpdate=pr.needsUpdate=true}
+function frame(now){
+  const dt=Math.min(0.05,(now-prev)/1000);prev=now;
+  if(keys.has('a'))yawT=clamp(yawT-160*dt,-170,170);if(keys.has('e'))yawT=clamp(yawT+160*dt,-170,170);
+  if(!run.over&&!edit){
+    const sub=Math.max(1,Math.ceil(dt*60)),h=dt/sub,n=sub*(demo?demo.speed:1);let ap=null;
+    for(let j=0;j<n&&!run.over;j++){
+      let target;
+      if(demo){ap=autopilot();S.steer+=clamp(ap.steer-S.steer,-500*h,500*h);target=ap.v}
+      else{const slow=keys.has('Shift');
+        if(keys.has('ArrowLeft'))S.steer-=380*h;if(keys.has('ArrowRight'))S.steer+=380*h;
+        const f=hold.f||keys.has('ArrowUp'),r=hold.r||keys.has('ArrowDown');
+        target=f&&!r?(slow?0.5:1.3):r&&!f?(slow?-0.35:-0.8):0}
+      S.steer=clamp(S.steer,-CAR.maxWheel,CAR.maxWheel);
+      const acc=demo?1.4:target===0?3:1.4;S.v+=clamp(target-S.v,-acc*h,acc*h);
+      if(Math.abs(S.v)>0.01){run.started=true;const dir=Math.sign(S.v);if(dir>0&&run.lastDir<0)run.corr++;run.lastDir=dir}
+      if(run.started)run.t+=h;
+      for(let i=0;i<4;i++)step(S,S.v,h/4);
+      const why=checks();if(why){fail(...why);break}
+      if(demo&&ap&&ap.done){stopDemo();finish();break}}}
+  yaw+=(yawT-yaw)*Math.min(1,dt*7);
+  // meshes
+  const A=axle(S),t=TR();
+  car.position.set(S.x,0,S.z);car.rotation.y=-S.th;
+  for(const w of car.userData.fw)w.rotation.y=-S.steer/CAR.ratio*D2R;
+  trailer.position.set(A.x,0,A.z);trailer.rotation.y=-S.phi;
+  const minC=updateFootprints(),showR=cfg.aids&&cfg.mode!=='exam';
+  $('#rive').textContent=showR?` · pneu le plus près de la rive : ${minC<0?'sur la ligne':Math.round(minC*100)+' cm'}`:'';
+  $('#rive').className=showR&&minC<0.15?'warn':'';
+  updateAids();placeCams();
+  // HUD
+  const a=art(S)/D2R;
+  $('#chrono').textContent=fmt(run.t);$('#chrono').classList.toggle('warn',run.t>240);
+  $('#corr').textContent='Marches avant : '+run.corr;
+  $('#spd').textContent=(Math.abs(S.v)*3.6).toFixed(1).replace('.',',')+' km/h '+(S.v<-0.01?'▼':S.v>0.01?'▲':'');
+  $('#wg').setAttribute('transform',`rotate(${S.steer.toFixed(1)})`);
+  $('#wheelTxt').textContent=`Volant ${S.steer>0?'+':''}${Math.round(S.steer)}° · roues ${Math.round(S.steer/CAR.ratio)}°`;
+  $('#artTxt').textContent=`${Math.abs(Math.round(a))}° ${a<-1?'· remorque à gauche':a>1?'· remorque à droite':''}`;
+  $('#needle').style.left=(50+clamp(a,-75,75)/75*50)+'%';
+  const ra=rearAxle(S),dz=(zoneCenterX(ra.z)-ra.x)*travelDir();
+  $('#hint').textContent=run.over?'':!run.started?`${track.base==='perso'?'':'Fiche BE n° '+track.base.slice(1)+' · '}recule de B vers la zone blanche A (${FI().zone.kind==='band'?'bande en bout de piste':'chevron'}).`:Math.abs(dz)<4?`Essieu arrière remorque : ${dz>0?'encore '+dz.toFixed(2).replace('.',',')+' m avant le milieu de la zone':Math.abs(dz).toFixed(2).replace('.',',')+' m après le milieu de la zone'}`:'';
+  render();requestAnimationFrame(frame)}
+function render(){
+  R.shadowMap.needsUpdate=true;
+  const exam=cfg.mode==='exam';
+  if(view==='drv'){
+    car.visible=true;
+    R.setRenderTarget(rtL);R.render(scene,mL);R.setRenderTarget(rtR);R.render(scene,mR);R.setRenderTarget(null);
+    R.setViewport(0,0,W,H);R.render(scene,drv);
+    R.autoClear=false;R.clearDepth();R.render(ov,ovCam);
+    if(cfg.map&&!exam){const m=mapRect;R.setScissorTest(true);R.setScissor(m.x,m.y,m.w,m.h);R.setViewport(m.x,m.y,m.w,m.h);R.clear();R.render(scene,mapCam);R.setScissorTest(false);R.setViewport(0,0,W,H)}
+    R.autoClear=true}
+  else{R.setRenderTarget(null);R.setViewport(0,0,W,H);R.render(scene,top)}}
+
+rebuild();
+if(!cfg.seenHelp)show('help',true);
+requestAnimationFrame(frame);
+window.__sim={S,get run(){return run},cfg,demoHeadless,AP,axle,step,setView:v=>{view=v;syncUI()},get track(){return track}};
+}
+</script>
+</body>
+</html>
