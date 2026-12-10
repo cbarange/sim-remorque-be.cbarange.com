@@ -15,8 +15,18 @@ Simulateur 3D gratuit pour s'entraîner à l'exercice de maniabilité de l'épre
 | `index.html` | Toute l'application : interface, physique, règles d'examen, rendu 3D |
 | `vendor/three.min.js` | three.js r128 (licence MIT), servi localement |
 | `netlify.toml` | Configuration Netlify : pas de build, en-têtes de sécurité et de cache |
+| `v2/` | Seconde proposition, servie sur `/v2/` : version construite (Vite) d'un autre simulateur, à comparer avec la première |
 
 Aucun back-end : tout tourne dans le navigateur. Les réglages et le tracé personnalisé sont gardés dans le navigateur (localStorage).
+
+## Seconde proposition (`/v2/`)
+
+Le dossier `v2/` contient une seconde version du simulateur, publiée telle quelle sur `https://sim-remorque-be.cbarange.com/v2/`. La racine du site reste la première proposition.
+
+- Vue conducteur immersive (habitacle, grands rétroviseurs, volant 3D), boîte automatique et pédale de frein dosable, remorque à double essieu, voiture aux cotes d'un BMW X2 F39.
+- Fichiers construits par Vite avec la base `/v2/` : ne pas les modifier à la main, les régénérer depuis le projet source (`npx vite build --base /v2/`).
+- Aucun réglage Netlify supplémentaire : les en-têtes de `netlify.toml` (dont la CSP) s'appliquent et sont compatibles.
+- Poids au premier chargement : ≈ 4,6 Mo (textures et ciel HDR compris).
 
 ## Lancer en local
 
